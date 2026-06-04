@@ -1,0 +1,367 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Tenant ──────────────────────────────────────────────────────────────────
+
+model Tenant {
+  id        String    @id @default(cuid())
+  name      String
+  slug      String    @unique
+  plan      String    @default("free")
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  users          User[]
+  employees      Employee[]
+  departments    Department[]
+  payrolls       Payroll[]
+  accounts       Account[]
+  journalEntries JournalEntry[]
+  transactions   Transaction[]
+  products       Product[]
+  suppliers      Supplier[]
+  inventories    Inventory[]
+  attendances    Attendance[]
+  leaveTypes     LeaveType[]
+  leaveBalances  LeaveBalance[]
+  leaveRequests  LeaveRequest[]
+  stockMovements StockMovement[]
+}
+
+// ─── Auth ─────────────────────────────────────────────────────────────────────
+
+model User {
+  id        String    @id @default(cuid())
+  email     String
+  password  String
+  firstName String
+  lastName  String
+  role      Role      @default(EMPLOYEE)
+  isActive  Boolean   @default(true)
+  tenantId  String
+  tenant    Tenant    @relation(fields: [tenantId], references: [id])
+  leaveApprovalsGiven LeaveRequest[] @relation("approver")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@unique([email, tenantId])
+  @@index([tenantId])
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  EMPLOYEE
+}
+
+// ─── HR ──────────────────────────────────────────────────────────────────────
+
+model Department {
+  id        String     @id @default(cuid())
+  name      String
+  tenantId  String
+  tenant    Tenant     @relation(fields: [tenantId], references: [id])
+  employees Employee[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  deletedAt DateTime?
+
+  @@index([tenantId])
+}
+
+model Employee {
+  id           String      @id @default(cuid())
+  employeeCode String
+  firstName    String
+  lastName     String
+  email        String
+  phone        String?
+  position     String
+  salary       Decimal     @db.Decimal(10, 2)
+  hireDate     DateTime
+  isActive     Boolean     @default(true)
+  departmentId String
+  department   Department  @relation(fields: [departmentId], references: [id])
+  tenantId     String
+  tenant       Tenant      @relation(fields: [tenantId], references: [id])
+  attendances  Attendance[]
+  payrolls     Payroll[]
+  leaveBalances LeaveBalance[]
+  leaveRequests LeaveRequest[]
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  deletedAt    DateTime?
+
+  @@unique([employeeCode, tenantId])
+  @@index([tenantId])
+}
+
+model Attendance {
+  id         String    @id @default(cuid())
+  employeeId String
+  employee   Employee  @relation(fields: [employeeId], references: [id])
+  tenantId   String
+  tenant     Tenant    @relation(fields: [tenantId], references: [id])
+  checkIn    DateTime
+  checkOut   DateTime?
+  date       DateTime  @db.Date
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([tenantId, employeeId])
+}
+
+model Payroll {
+  id          String   @id @default(cuid())
+  employeeId  String
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  periodStart DateTime
+  periodEnd   DateTime
+  basic       Decimal  @db.Decimal(15, 2)
+  deductions  Decimal  @db.Decimal(15, 2) @default(0)
+  bonus       Decimal  @db.Decimal(15, 2) @default(0)
+  netSalary   Decimal  @db.Decimal(15, 2)
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([tenantId, employeeId])
+}
+
+// ─── Leave Management ───────────────────────────────────────────────────────
+
+model LeaveType {
+  id          String   @id @default(cuid())
+  name        String
+  defaultDays Int      @default(0)
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  leaveBalances LeaveBalance[]
+  leaveRequests LeaveRequest[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([name, tenantId])
+  @@index([tenantId])
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model LeaveBalance {
+  id         String   @id @default(cuid())
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id])
+  leaveTypeId String
+  leaveType  LeaveType @relation(fields: [leaveTypeId], references: [id])
+  tenantId   String
+  tenant     Tenant   @relation(fields: [tenantId], references: [id])
+  balance    Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([employeeId, leaveTypeId, tenantId])
+  @@index([tenantId, employeeId])
+}
+
+model LeaveRequest {
+  id           String      @id @default(cuid())
+  employeeId   String
+  employee     Employee    @relation(fields: [employeeId], references: [id])
+  leaveTypeId  String
+  leaveType    LeaveType   @relation(fields: [leaveTypeId], references: [id])
+  tenantId     String
+  tenant       Tenant      @relation(fields: [tenantId], references: [id])
+  startDate    DateTime
+  endDate      DateTime
+  days         Int
+  reason       String?
+  status       LeaveStatus @default(PENDING)
+  approverId   String?
+  approver     User?       @relation("approver", fields: [approverId], references: [id])
+  approvedAt   DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@index([tenantId, employeeId])
+}
+
+// ─── Finance ─────────────────────────────────────────────────────────────────
+
+model Account {
+  id          String      @id @default(cuid())
+  code        String
+  name        String
+  type        AccountType
+  description String?
+  balance     Decimal     @default(0) @db.Decimal(15, 2)
+  isActive    Boolean     @default(true)
+  tenantId    String
+  tenant      Tenant      @relation(fields: [tenantId], references: [id])
+  debitLines  JournalLine[] @relation("DebitAccount")
+  creditLines JournalLine[] @relation("CreditAccount")
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  deletedAt   DateTime?
+
+  @@unique([code, tenantId])
+  @@index([tenantId])
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+model JournalEntry {
+  id          String      @id @default(cuid())
+  reference   String
+  description String
+  date        DateTime
+  status      EntryStatus @default(DRAFT)
+  tenantId    String
+  tenant      Tenant      @relation(fields: [tenantId], references: [id])
+  lines       JournalLine[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  deletedAt   DateTime?
+
+  @@index([tenantId])
+}
+
+enum EntryStatus {
+  DRAFT
+  POSTED
+  VOID
+}
+
+model JournalLine {
+  id              String        @id @default(cuid())
+  journalEntryId  String
+  journalEntry    JournalEntry  @relation(fields: [journalEntryId], references: [id])
+  debitAccountId  String?
+  debitAccount    Account?      @relation("DebitAccount", fields: [debitAccountId], references: [id])
+  creditAccountId String?
+  creditAccount   Account?      @relation("CreditAccount", fields: [creditAccountId], references: [id])
+  amount          Decimal       @db.Decimal(15, 2)
+  description     String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+model Transaction {
+  id          String          @id @default(cuid())
+  reference   String
+  type        TransactionType
+  amount      Decimal         @db.Decimal(15, 2)
+  description String
+  date        DateTime
+  tenantId    String
+  tenant      Tenant          @relation(fields: [tenantId], references: [id])
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  deletedAt   DateTime?
+
+  @@index([tenantId])
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+  TRANSFER
+}
+
+// ─── Inventory ───────────────────────────────────────────────────────────────
+
+model Supplier {
+  id        String    @id @default(cuid())
+  name      String
+  email     String?
+  phone     String?
+  address   String?
+  tenantId  String
+  tenant    Tenant    @relation(fields: [tenantId], references: [id])
+  products  Product[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  @@index([tenantId])
+}
+
+model Product {
+  id           String     @id @default(cuid())
+  sku          String
+  name         String
+  description  String?
+  price        Decimal    @db.Decimal(10, 2)
+  cost         Decimal    @db.Decimal(10, 2)
+  reorderPoint Int        @default(10)
+  category     String?
+  isActive     Boolean    @default(true)
+  supplierId   String?
+  supplier     Supplier?  @relation(fields: [supplierId], references: [id])
+  tenantId     String
+  tenant       Tenant     @relation(fields: [tenantId], references: [id])
+  inventory    Inventory?
+  stockMovements StockMovement[]
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  deletedAt    DateTime?
+
+  @@unique([sku, tenantId])
+  @@index([tenantId])
+}
+
+model Inventory {
+  id          String   @id @default(cuid())
+  productId   String   @unique
+  product     Product  @relation(fields: [productId], references: [id])
+  quantity    Int      @default(0)
+  reservedQty Int      @default(0)
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
+model StockMovement {
+  id          String            @id @default(cuid())
+  productId   String
+  product     Product           @relation(fields: [productId], references: [id])
+  quantity    Int
+  type        StockMovementType
+  reason      String?
+  reference   String?
+  tenantId    String
+  tenant      Tenant            @relation(fields: [tenantId], references: [id])
+  createdAt   DateTime          @default(now())
+
+  @@index([tenantId])
+  @@index([productId])
+}
+
+enum StockMovementType {
+  IN
+  OUT
+  ADJUSTMENT
+}
